@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="ro"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Meciuri BSD</title>
+<style>
+:root{--bg:#0b0905;--card:#15110a;--gold:#d9b25f;--gold2:#8a6a2c;--tx:#f3ead8;--mut:#9a8e76;--ok:#25c13b;--bad:#e5484d}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:15px system-ui,sans-serif;padding:12px;max-width:560px;margin:auto}
+h1{font-size:18px;color:var(--gold);margin:4px 0 10px}
+.bar{display:flex;gap:6px;margin-bottom:8px}
+button,input{background:#1d170c;color:var(--tx);border:1px solid var(--gold2);border-radius:10px;padding:9px 12px;font:inherit}
+button{cursor:pointer}input{flex:1;min-width:0}
+.lg{color:var(--gold);font-weight:700;margin:14px 2px 6px;font-size:13px;text-transform:uppercase}
+.m{background:var(--card);border:1px solid #2a2112;border-radius:14px;margin-bottom:8px;overflow:hidden}
+.row{display:flex;align-items:center;gap:8px;padding:10px;cursor:pointer}
+.t{width:46px;text-align:center;font-size:12px;color:var(--mut)}
+.tm{flex:1;min-width:0}.tm div{display:flex;align-items:center;gap:6px;padding:2px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tm img,.lo{width:20px;height:20px;object-fit:contain}
+.sc{font-weight:700;text-align:right;min-width:30px}
+.live{color:var(--bad)}
+.det{display:none;padding:10px 12px 14px;border-top:1px solid #2a2112;background:radial-gradient(circle at 50% 0,#241b0c,#0b0905 70%)}
+.open .det{display:block}
+.hd{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;text-align:center;gap:6px}
+.hd img{width:64px;height:64px;object-fit:contain}.hd b{display:block;margin-top:4px}
+.loc{display:inline-block;background:var(--gold);color:#000;border-radius:10px;font-size:11px;font-weight:700;padding:1px 8px;margin-bottom:4px}
+.ref{text-align:center;color:var(--gold);font-size:12px;margin:8px 0}
+.st{display:grid;grid-template-columns:1fr 1.5fr 1fr;gap:6px;align-items:center;text-align:center;margin:5px 0;font-size:14px}
+.st .l{font-weight:700}
+.pc{background:linear-gradient(#e2bd70,#a37e34);color:#1a1204;border-radius:6px;padding:4px 0;font-weight:700}
+.bars div{display:grid;grid-template-columns:80px 1fr;align-items:center;gap:8px;margin:4px 0;font-weight:700;font-size:13px}
+.bars span i{display:block;height:20px;border-radius:12px;background:linear-gradient(#35e04d,#139a26);text-align:right;padding-right:8px;font-style:normal;line-height:20px;color:#fff;font-size:12px;min-width:46px}
+.bet{border:1px solid var(--gold2);border-radius:12px;padding:10px;margin:8px 0;background:#1a140a}
+.bet small{color:var(--mut);display:block}.bet .big{color:var(--gold);font-size:12px;font-weight:700;text-transform:uppercase}
+.bet .nm{font-size:17px;font-weight:700;margin:3px 0}
+.mut{color:var(--mut);font-size:12px}.err{color:var(--bad);padding:10px}
+.inc{font-size:13px;padding:2px 0}.sec{color:var(--gold);font-weight:700;margin:14px 0 4px;text-align:center}
+</style></head><body>
+<h1>⚽ Meciuri pe zi · Bzzoiro API</h1>
+<div class="bar"><input id="key" type="password" placeholder="API key (sports.bzzoiro.com/register)"><button id="sv">OK</button></div>
+<div class="bar"><button id="pv">◀</button><input id="dt" type="date"><button id="nx">▶</button><button id="td">Azi</button></div>
+<div class="bar"><input id="q" placeholder="Caută echipă / ligă..."></div>
+<div class="bar"><input id="tg" inputmode="decimal" placeholder="Cota țintă bilet (ex. 5.00)"><button id="gt">🎟️ Generează</button></div>
+<div id="tk"></div>
+<div class="bar"><button id="mt" style="flex:1">📂 Biletele mele</button></div>
+<div id="mylist"></div>
+<div id="out" class="mut">Introdu cheia API și alege ziua.</div>
+<script>
+const HOST='https://sports.bzzoiro.com',B=HOST+'/api/v2';
+const $=id=>document.getElementById(id);
+let KEY='',MATCHES=[],LEAGUES={},PRED={};
+try{KEY=localStorage.getItem('bsdkey')||''}catch(e){}
+$('key').value=KEY;
+const iso=d=>{const z=new Date(d.getTime()-d.getTimezoneOffset()*6e4);return z.toISOString().slice(0,10)};
+$('dt').value=iso(new Date());
+async function api(p,q={}){
+  const u=new URL(B+p);Object.entries(q).forEach(([k,v])=>v!=null&&u.searchParams.set(k,v));
+  const r=await fetch(u,{headers:{Authorization:'Token '+KEY}});
+  if(r.status==204)return null;
+  if(!r.ok)throw new Error(r.status+' '+u.pathname);
+  return r.json();
+}
+async function all(p,q){let out=[],o=0;for(let i=0;i<15;i++){const r=await api(p,{...q,limit:200,offset:o});const a=r.results||[];out=out.concat(a);if(!r.next||!a.length)break;o+=200}return out}
+const hid=m=>m.home_team_id??m.home_team_obj?.id??m.home_id;
+const aid=m=>m.away_team_id??m.away_team_obj?.id??m.away_id;
+const nm=x=>typeof x==='object'&&x?x.name:x;
+const hn=m=>nm(m.home_team),an=m=>nm(m.away_team);
+function ht(m){ // scor la pauză, încearcă mai multe denumiri posibile
+  const c=[[m.home_score_ht,m.away_score_ht],[m.home_ht_score,m.away_ht_score],[m.ht_home_score,m.ht_away_score],[m.home_score_halftime,m.away_score_halftime],[m.home_score_1h,m.away_score_1h],[m.ht?.home,m.ht?.away],[m.halftime?.home,m.halftime?.away],[m.scores?.ht?.home,m.scores?.ht?.away]];
+  for(const [h,a] of c)if(h!=null&&a!=null)return[+h,+a];return null}
+const pc=(n,d)=>d?n/d:null,P=v=>v==null?'–':(v*100).toFixed(2)+'%';
+
+async function load(){
+  const d=$('dt').value;if(!KEY){$('out').textContent='Introdu cheia API.';return}
+  $('out').textContent='Se încarcă...';
+  try{
+    if(!Object.keys(LEAGUES).length){try{(await all('/leagues/',{})).forEach(l=>LEAGUES[l.id]=l)}catch(e){}}
+    MATCHES=await all('/events/',{date_from:d,date_to:d});
+    PRED={};try{(await all('/predictions/',{date_from:d,date_to:d})).forEach(p=>PRED[p.event?.id]=p)}catch(e){}
+    render();
+  }catch(e){$('out').innerHTML='<div class="err">Eroare: '+e.message+' (verifică cheia / CORS)</div>'}
+}
+const NOT_LIVE=['upcoming','notstarted','finished','cancelled','postponed','unresolved'];
+const isLive=m=>!NOT_LIVE.includes(m.status);
+function stLabel(m){
+  const s=m.status;
+  if(s=='finished')return'FT';
+  if(s=='cancelled'||s=='postponed')return s=='cancelled'?'anulat':'amânat';
+  if(!isLive(m))return'';
+  if(/half_?time|^ht$|break/i.test(s))return'<span class="live">PAUZĂ</span>';
+  return`<span class="live">${m.current_minute?m.current_minute+"'":'LIVE'}</span>`}
+function render(){
+  const q=$('q').value.toLowerCase(),g={};
+  MATCHES.filter(m=>(hn(m)+' '+an(m)+' '+(LEAGUES[m.league_id]?.name||'')).toLowerCase().includes(q))
+   .sort((a,b)=>new Date(a.event_date)-new Date(b.event_date)).forEach(m=>(g[m.league_id]??=[]).push(m));
+  let h='';
+  for(const [lid,ms] of Object.entries(g)){
+    const L=LEAGUES[lid];h+=`<div class="lg">${L?(L.country?L.country+' · ':'')+L.name:'Liga '+lid}</div>`;
+    ms.forEach(m=>{const sc=m.home_score!=null?`<div>${m.home_score}</div><div>${m.away_score}</div>`:'';
+      const t=new Date(m.event_date).toLocaleTimeString('ro-RO',{hour:'2-digit',minute:'2-digit'});
+      h+=`<div class="m" id="m${m.id}"><div class="row" onclick="tog(${m.id})"><div class="t">${t}<br>${stLabel(m)}</div>
+      <div class="tm"><div><img src="${HOST}/img/team/${hid(m)}/" onerror="this.style.visibility='hidden'">${hn(m)}</div><div><img src="${HOST}/img/team/${aid(m)}/" onerror="this.style.visibility='hidden'">${an(m)}</div></div>
+      <div class="sc">${sc}</div></div><div class="det" id="d${m.id}"></div></div>`});
+  }
+  $('out').innerHTML=h||'Niciun meci în această zi.';
+}
+function tog(id){const e=$('m'+id);e.classList.toggle('open');if(e.classList.contains('open')&&!e.dataset.ok){e.dataset.ok=1;detail(id)}}
+
+async function form(id,name,before){
+  const r=await api('/events/',{team_id:id,status:'finished',date_to:before,limit:40});
+  const ms20=(r?.results||[]).filter(m=>m.home_score!=null&&m.away_score!=null).sort((a,b)=>new Date(b.event_date)-new Date(a.event_date)).slice(0,20);
+  const ms=ms20.slice(0,7);
+  const rows=ms20.map(m=>{const home=id!=null&&hid(m)!=null?hid(m)==id:hn(m)==name;return{h:home,k:String(home?(aid(m)??an(m)):(hid(m)??hn(m))),f:home?m.home_score:m.away_score,a:home?m.away_score:m.home_score}});
+  const s={n:ms.length,gf:0,ga:0,o15:0,o25:0,btts:0,w:0,l:0,nh:0,h1:0,h2:0};
+  ms.forEach(m=>{const home=id!=null&&hid(m)!=null?hid(m)==id:hn(m)==name;
+    const f=home?m.home_score:m.away_score,a=home?m.away_score:m.home_score,t=f+a;
+    s.gf+=f;s.ga+=a;t>1&&s.o15++;t>2&&s.o25++;f>0&&a>0&&s.btts++;f>a&&s.w++;f<a&&s.l++;
+    const x=ht(m);if(x){s.nh++;const h=x[0]+x[1];h>0&&s.h1++;t-h>0&&s.h2++}});
+  const n=s.n;return{...s,rows,avg:n?s.gf/n:null,r15:pc(s.o15,n),r25:pc(s.o25,n),rb:pc(s.btts,n),rw:pc(s.w,n),rl:pc(s.l,n),rh1:pc(s.h1,s.nh),rh2:pc(s.h2,s.nh)}
+}
+async function standPos(m){
+  try{const r=await api(`/leagues/${m.league_id}/standings/`,{season_id:m.season_id});
+    const rows=r.standings||(r.groups||[]).flatMap(g=>g.standings||g.table||[])||[];
+    const f=(id,n)=>rows.find(x=>(x.team_id!=null&&x.team_id==id)||x.team_name==n)?.position;
+    return[f(hid(m),hn(m)),f(aid(m),an(m))]}catch(e){return[null,null]}
+}
+async function detail(id){
+  const el=$('d'+id),m=MATCHES.find(x=>x.id==id);el.innerHTML='<div class="mut">Se încarcă...</div>';
+  const day=new Date($('dt').value);day.setDate(day.getDate()-1);const before=iso(day);
+  const ok=p=>p.catch(()=>null);
+  const [ev,fa,fb,pos,pred,od,h2h,inc,lu]=await Promise.all([
+    ok(api('/events/'+id+'/')),ok(form(hid(m),hn(m),before)),ok(form(aid(m),an(m),before)),standPos(m),
+    ok(api(`/events/${id}/prediction/`)),ok(api(`/events/${id}/odds/`)),ok(api(`/events/${id}/h2h/`)),
+    ok(api(`/events/${id}/incidents/`)),ok(api(`/events/${id}/lineups/`))]);
+  const refr=ev?.referee&&nm(ev.referee);
+  const R=(l,a,b,f)=>`<div class="st"><div class="${typeof a=='string'&&a.includes('%')?'pc':'l'}">${a}</div><div class="l">${l}</div><div class="${typeof b=='string'&&b.includes('%')?'pc':'l'}">${b}</div></div>`;
+  const f1=x=>x==null?'–':x.toFixed(2);
+  let h=`${refr?`<div class="ref">👤 Arbitru: ${refr}</div>`:''}
+  <div class="hd"><div>${pos[0]?`<span class="loc">LOC ${pos[0]}</span><br>`:''}<img src="${HOST}/img/team/${hid(m)}/"><b>${hn(m)}</b></div><div class="mut">VS</div>
+  <div>${pos[1]?`<span class="loc">LOC ${pos[1]}</span><br>`:''}<img src="${HOST}/img/team/${aid(m)}/"><b>${an(m)}</b></div></div>
+  <div class="sec">Ultimele ${fa?.n||0}/${fb?.n||0} meciuri</div>`;
+  if(fa&&fb){h+=R('Goluri marcate',fa.gf,fb.gf)+R('Medie goluri',f1(fa.avg),f1(fb.avg))+R('Goluri primite',fa.ga,fb.ga)
+   +R('Over 0.5 HT',P(fa.rh1),P(fb.rh1))+R('Over 0.5 ST',P(fa.rh2),P(fb.rh2))+R('Over 1.5',P(fa.r15),P(fb.r15))
+   +R('Over 2.5',P(fa.r25),P(fb.r25))+R('Both Score',P(fa.rb),P(fb.rb));
+   const av=(a,b)=>a==null||b==null?null:(a+b)/2,bars=[['Over 1.5',av(fa.r15,fb.r15)],['Over 2.5',av(fa.r25,fb.r25)],['Over 0.5 HT',av(fa.rh1,fb.rh1)],['Over 0.5 ST',av(fa.rh2,fb.rh2)],['Both Score',av(fa.rb,fb.rb)]];
+   h+='<div class="bars" style="margin-top:12px">'+bars.map(([l,v])=>`<div>${l}:<span><i style="width:${v==null?0:Math.max(v*100,12)}%">${v==null?'–':(v*100).toFixed(2)+'%'}</i></span></div>`).join('')+'</div>'}
+  if(h2h&&h2h.total_matches>0)h+=`<div class="sec">Meciuri directe</div><div class="mut" style="text-align:center">${h2h.total_matches} meciuri · ${h2h.home_wins}V-${h2h.draws}E-${h2h.away_wins}Î · medie ${h2h.avg_total_goals??'–'} goluri</div>`;
+  const mk=pred?.markets;
+  if(mk){const mr=mk.match_result||{},ou=mk.over_under||{};h+=`<div class="sec">Predicție model</div><div class="mut" style="text-align:center">1: ${mr.prob_home??'–'}% · X: ${mr.prob_draw??'–'}% · 2: ${mr.prob_away??'–'}%<br>O1.5 ${ou.prob_over_15??'–'}% · O2.5 ${ou.prob_over_25??'–'}% · BTTS ${mk.btts?.prob_yes??'–'}%${mk.score?.most_likely?'<br>Scor probabil '+mk.score.most_likely:''}</div>`}
+  h+='<div class="sec">Pariuri recomandate</div>'+(m.status=='upcoming'||m.status=='notstarted'?betsHtml(pred,od?.odds,fa,fb,h2h):'<div class="mut" style="text-align:center">Cotele sunt doar pre-meci, deci recomandările se afișează doar înainte de start.</div>');
+  const ic=(inc?.incidents||inc?.results||(Array.isArray(inc)?inc:[])).filter(i=>['goal','card','substitution','varDecision','penalty_missed'].includes(i.type)&&(nm(i.player)||i.player_name));
+  if(ic.length)h+='<div class="sec">Evenimente</div>'+ic.map(i=>`<div class="inc">${i.minute??''}' ${{goal:'⚽',card:'🟨',substitution:'🔄',varDecision:'📺'}[i.type]||'•'} ${nm(i.player)||i.player_name||''} ${i.is_home===false?'(G)':i.is_home?'(A)':''}</div>`).join('');
+  if(lu?.lineup_status)h+=`<div class="mut" style="margin-top:10px;text-align:center">Formații: ${lu.lineup_status}</div>`;
+  el.innerHTML=h;
+}
+function cands(pred,odds,fa,fb,h2h){
+  const mk=pred?.markets;if(!mk||!odds)return null;
+  const ou=mk.over_under||{},mr=mk.match_result||{},bt=mk.btts||{},c=v=>v==null?null:v/100,inv=v=>v==null?null:1-v;
+  const av=k=>{const v=[fa?.[k],fb?.[k]].filter(x=>x!=null);return v.length?v.reduce((a,b)=>a+b)/v.length:null};
+  const h2hN=h2h?.total_matches||0;let hr=null;
+  const co=(()=>{if(!fa?.rows||!fb?.rows)return null;
+    const ka=new Set(fa.rows.map(r=>r.k)),common=new Set(fb.rows.map(r=>r.k).filter(k=>ka.has(k)));
+    if(common.size<2)return null;
+    const A=fa.rows.filter(r=>common.has(r.k)),Bm=fb.rows.filter(r=>common.has(r.k)),all=A.concat(Bm);
+    const wt=(a,f,side)=>{let n=0,d=0;a.forEach(r=>{const w=r.h===side?1:.5;d+=w;f(r)&&(n+=w)});return[n,d]};
+    const pool=f=>{const x=wt(A,f,true),y=wt(Bm,f,false);return(x[0]+y[0])/(x[1]+y[1])};
+    const rt=(a,f,side)=>{const x=wt(a,f,side);return x[0]/x[1]};
+    return{n:common.size,o15:pool(r=>r.f+r.a>1),o25:pool(r=>r.f+r.a>2),bt:pool(r=>r.f>0&&r.a>0),
+      hw:(rt(A,r=>r.f>r.a,true)+rt(Bm,r=>r.f<r.a,false))/2,aw:(rt(Bm,r=>r.f>r.a,false)+rt(A,r=>r.f<r.a,true))/2}})();
+  if(h2h?.recent_matches?.length){const r=h2h.recent_matches.filter(x=>x.home_score!=null);if(r.length>=3)hr={o15:r.filter(x=>x.home_score+x.away_score>1).length/r.length,o25:r.filter(x=>x.home_score+x.away_score>2).length/r.length,bt:r.filter(x=>x.home_score>0&&x.away_score>0).length/r.length}}
+  const hw=fa&&fb&&fa.rw!=null&&fb.rl!=null?(fa.rw+fb.rl)/2:null,aw=fa&&fb&&fb.rw!=null&&fa.rl!=null?(fb.rw+fa.rl)/2:null;
+  const C=[
+   ['Peste 1.5 goluri',odds.over_15_goals,c(ou.prob_over_15),av('r15'),hr?.o15,co?.o15],
+   ['Peste 2.5 goluri',odds.over_25_goals,c(ou.prob_over_25),av('r25'),hr?.o25,co?.o25],
+   ['Sub 2.5 goluri',odds.under_25_goals,inv(c(ou.prob_over_25)),inv(av('r25')),inv(hr?.o25),inv(co?.o25)],
+   ['Ambele marchează – DA',odds.btts_yes,c(bt.prob_yes),av('rb'),hr?.bt,co?.bt],
+   ['Ambele marchează – NU',odds.btts_no,inv(c(bt.prob_yes)),inv(av('rb')),inv(hr?.bt),inv(co?.bt)],
+   ['Victorie gazde',odds.home_win,c(mr.prob_home),hw,h2hN>=3?h2h.home_wins/h2hN:null,co?.hw],
+   ['Victorie oaspeți',odds.away_win,c(mr.prob_away),aw,h2hN>=3?h2h.away_wins/h2hN:null,co?.aw]
+  ].map(([n,o,a,b,d,e])=>{const parts=[[a,.4],[b,.25],[d,.15],[e,.2]].filter(p=>p[0]!=null);
+    if(!o||a==null||!parts.length)return null;const w=parts.reduce((s,p)=>s+p[1],0);
+    const p=parts.reduce((s,x)=>s+x[0]*x[1],0)/w,vals=parts.map(x=>x[0]);
+    return{n,o,p,sp:Math.max(...vals)-Math.min(...vals),ev:p*o}}).filter(x=>x&&x.sp<=.3);C.co=co;return C}
+function betsHtml(pred,odds,fa,fb,h2h){
+  const C=cands(pred,odds,fa,fb,h2h);if(!C)return'<div class="mut">Fără cote/predicție disponibile pentru acest meci.</div>';const co=C.co;
+  const b1=C.filter(x=>x.o>=1.3&&x.p>=.62).sort((a,b)=>b.p-a.p)[0];
+  const b2=C.filter(x=>x.o>=1.75&&x.p>=.42&&x.ev>=1&&x!==b1).sort((a,b)=>b.ev-a.ev)[0];
+  const card=(t,b,msg)=>b?`<div class="bet"><span class="big">${t}</span><div class="nm">${b.n} @ ${b.o.toFixed(2)}</div><small>Probabilitate estimată ${(b.p*100).toFixed(0)}% · valoare ${(b.ev).toFixed(2)}</small></div>`:`<div class="bet"><span class="big">${t}</span><small>${msg}</small></div>`;
+  return card('Pariu 1 · cotă > 1.30 (sigur)',b1,'Nicio selecție cu cotă > 1.30 și probabilitate suficientă — mai bine sări peste.')+card('Pariu 2 · cotă mai mare (realist)',b2,'Nicio selecție cu cotă mare care să fie și realistă — mai bine sări peste.')
+   +`<div class="mut">Probabilitatea combină modelul API (40%), forma ultimelor 7 meciuri (25%), H2H (15%) și adversarii comuni (20%; meciurile jucate în același loc ca acum — gazda acasă, oaspeții în deplasare — contează dublu). ${co?co.n+' adversari comuni găsiți.':'Adversari comuni insuficienți (minim 2), sursa e ignorată.'} Selecțiile unde sursele se contrazic puternic se elimină.</div>`;
+}
+const ANA={};
+async function analyze(m,before){
+  if(ANA[m.id])return ANA[m.id];
+  const ok=p=>p.catch(()=>null);
+  const [fa,fb,pred,od,h2h]=await Promise.all([ok(form(hid(m),hn(m),before)),ok(form(aid(m),an(m),before)),ok(api(`/events/${m.id}/prediction/`)),ok(api(`/events/${m.id}/odds/`)),ok(api(`/events/${m.id}/h2h/`))]);
+  const r=cands(pred,od?.odds,fa,fb,h2h);if(r)ANA[m.id]=r;return r||[];
+}
+const TSEEN={},TUSED={};
+function buildTicket(pool,target,jit=0,excl=null,cnt=null){
+  if(excl)pool=pool.filter(x=>!excl.has(x.m.id));
+  const opts=pool.map(x=>({m:x.m,cs:x.c.filter(c=>c.p>=.58&&c.o>=1.15&&c.ev>=.95).map(c=>({...c,m:x.m,cost:Math.log(1/c.p)/Math.log(c.o)*(1+jit*Math.random())*(1+(cnt?.[x.m.id]||0)*.6)}))})).filter(x=>x.cs.length);
+  const best=opts.map(x=>x.cs.slice().sort((a,b)=>a.cost-b.cost)[0]).sort((a,b)=>a.cost-b.cost);
+  let tk=[],prod=1;
+  for(const l of best){tk.push(l);prod*=l.o;if(prod>=target)break}
+  const reached=prod>=target;
+  if(reached&&tk.length){
+    const last=tk.pop(),pw=tk.reduce((a,l)=>a*l.o,1),used=new Set(tk.map(l=>l.m.id));
+    const alts=opts.filter(x=>!used.has(x.m.id)).flatMap(x=>x.cs).filter(c=>pw*c.o>=target);
+    tk.push(alts.map(c=>({c,k:c.p*(1+jit*Math.random())})).sort((a,b)=>b.k-a.k)[0]?.c||last);
+  }
+  return{tk:tk.sort((a,b)=>new Date(a.m.event_date)-new Date(b.m.event_date)),reached,analyzed:pool.length,usable:opts.length};
+}
+async function genTicket(){
+  const target=parseFloat(($('tg').value||'').replace(',','.'));
+  if(!(target>1)){$('tk').innerHTML='<div class="err">Scrie o cotă țintă mai mare de 1 (ex. 5.00).</div>';return}
+  if(!KEY){$('tk').innerHTML='<div class="err">Introdu cheia API.</div>';return}
+  const q=$('q').value.toLowerCase();
+  const ms=MATCHES.filter(m=>(m.status=='upcoming'||m.status=='notstarted')&&(hn(m)+' '+an(m)+' '+(LEAGUES[m.league_id]?.name||'')).toLowerCase().includes(q));
+  if(!ms.length){$('tk').innerHTML='<div class="err">Niciun meci neînceput în lista curentă. Alege o zi cu meciuri viitoare.</div>';return}
+  const day=new Date($('dt').value);day.setDate(day.getDate()-1);const before=iso(day);
+  const pool=[];let i=0;
+  const worker=async()=>{while(i<ms.length){const m=ms[i++];pool.push({m,c:await analyze(m,before)});$('tk').innerHTML=`<div class="mut">Analizez meciurile ${pool.length}/${ms.length}...</div>`}};
+  await Promise.all([worker(),worker(),worker()]);
+  const key=$('dt').value+'|'+target+'|'+q;TSEEN[key]??=new Set();TUSED[key]??=[];
+  const hist=TUSED[key],all=new Set(hist.flatMap(x=>[...x])),lastS=hist[hist.length-1],cnt={};
+  hist.forEach(x=>x.forEach(id=>cnt[id]=(cnt[id]||0)+1));
+  const sigOf=x=>x.tk.map(l=>l.m.id+l.n).sort().join();
+  const ok=x=>x.tk.length&&x.reached&&!TSEEN[key].has(sigOf(x));
+  let r=null;
+  if(!hist.length)r=buildTicket(pool,target);
+  else{
+    for(const ex of [all,lastS]){const x=buildTicket(pool,target,.05,ex,cnt);if(ok(x)){r=x;break}}
+    for(let t=0;!r&&t<25;t++){const x=buildTicket(pool,target,.1+t*.1,null,cnt);if(ok(x)||t==24)r=x}
+  }
+  const sig=sigOf(r),fresh=!TSEEN[key].has(sig);TSEEN[key].add(sig);hist.push(new Set(r.tk.map(l=>l.m.id)));
+  if(!r.tk.length){$('tk').innerHTML=`<div class="bet"><small>Nicio selecție suficient de sigură (probabilitate ≥ 58%) din ${r.analyzed} meciuri analizate. Mai bine nu pariezi azi.</small></div>`;return}
+  const tot=r.tk.reduce((a,l)=>a*l.o,1),pr=r.tk.reduce((a,l)=>a*l.p,1);
+  LAST={target,tot,pr,legs:r.tk.map(l=>({id:l.m.id,d:l.m.event_date,h:hn(l.m),a:an(l.m),n:l.n,o:l.o,p:l.p}))};
+  let h=`<div class="sec">🎟️ Bilet (țintă ${target.toFixed(2)}) · varianta ${TSEEN[key].size}</div>`;
+  if(!fresh)h+='<div class="mut">Nu mai există variante diferite și realiste pentru această cotă; ți-l arăt din nou pe un bilet deja generat.</div>';
+  if(!r.reached)h+=`<div class="err">Nu am găsit destule selecții sigure pentru cota ${target.toFixed(2)}. Cel mai bun bilet realist ajunge la ${tot.toFixed(2)}.</div>`;
+  h+=r.tk.map(l=>{const t=new Date(l.m.event_date).toLocaleTimeString('ro-RO',{hour:'2-digit',minute:'2-digit'});
+    return`<div class="bet"><span class="big">${t} · ${LEAGUES[l.m.league_id]?.name||''}</span><div>${hn(l.m)} – ${an(l.m)}</div><div class="nm">${l.n} @ ${l.o.toFixed(2)}</div><small>Probabilitate estimată ${(l.p*100).toFixed(0)}%</small></div>`}).join('');
+  h+=`<div class="bet"><span class="big">Total</span><div class="nm">Cotă ${tot.toFixed(2)} · ${r.tk.length} selecții</div><small>Șansă estimată de câștig ~${(pr*100).toFixed(1)}% (selecțiile sunt din meciuri diferite, tratate ca independente). Din ${r.usable} meciuri cu selecții utilizabile, de ${r.analyzed} analizate.</small><button id="svt" onclick="saveTk()" style="margin-top:8px">💾 Salvează biletul</button></div><div class="mut">Un acumulator înmulțește riscul: cu cât cota țintă e mai mare, cu atât șansa reală scade. Probabilitățile sunt estimări, nu garanții.</div>`;
+  $('tk').innerHTML=h;
+}
+const LSK='bsd_tickets';let LAST=null;
+function loadT(){try{return JSON.parse(localStorage.getItem(LSK)||'[]')}catch(e){return[]}}
+function storeT(a){try{localStorage.setItem(LSK,JSON.stringify(a));return true}catch(e){return false}}
+function updCount(){$('mt').textContent='📂 Biletele mele ('+loadT().length+')'}
+function saveTk(){
+  if(!LAST)return;const a=loadT();a.unshift({id:Date.now(),at:new Date().toISOString(),...LAST});
+  if(!storeT(a)){alert('Nu pot salva: stocarea din browser e blocată.');return}
+  const b=$('svt');if(b){b.textContent='Salvat ✓';b.disabled=true}updCount();
+}
+function legWin(n,h,a){const t=h+a;
+  if(n.startsWith('Peste 1.5'))return t>1;if(n.startsWith('Peste 2.5'))return t>2;if(n.startsWith('Sub 2.5'))return t<3;
+  if(n.startsWith('Ambele'))return n.endsWith('DA')?(h>0&&a>0):!(h>0&&a>0);
+  if(n=='Victorie gazde')return h>a;if(n=='Victorie oaspeți')return a>h;return null}
+function legSt(l){const r=l.res;if(!r)return'wait';if(r.void)return'void';
+  if(!r.fin)return r.h!=null&&r.st&&!['upcoming','notstarted'].includes(r.st)?'live':'wait';
+  const w=legWin(l.n,r.h,r.a);return w==null?'wait':w?'win':'lose'}
+function tkSt(t){const s=t.legs.map(legSt);if(s.includes('lose'))return'lose';
+  if(s.every(x=>x=='win'||x=='void'))return s.every(x=>x=='void')?'void':'win';return'wait'}
+async function checkT(){
+  const a=loadT(),now=new Date(),need=new Map();
+  a.forEach(t=>t.legs.forEach(l=>{if(!(l.res&&l.res.fin)&&new Date(l.d)<=now)need.set(l.id,null)}));
+  await Promise.all([...need.keys()].map(async id=>{try{const e=await api('/events/'+id+'/');
+    const st=e.status;
+    need.set(id,st=='finished'&&e.home_score!=null?{fin:1,h:e.home_score,a:e.away_score}
+      :(st=='cancelled'||st=='postponed')?{fin:1,void:1,st}:{fin:0,st,h:e.home_score,a:e.away_score})}catch(x){}}));
+  a.forEach(t=>t.legs.forEach(l=>{const r=need.get(l.id);if(r)l.res=r}));
+  storeT(a);return a}
+function delT(id){if(!confirm('Ștergi biletul?'))return;storeT(loadT().filter(t=>t.id!=id));updCount();renderT(loadT())}
+function renderT(a){
+  const IC={win:'✅',lose:'❌',wait:'⏳',live:'🔴',void:'➖'},st=a.map(tkSt);
+  let h=`<div class="bar"><button style="flex:1" onclick="openList()">🔄 Verifică rezultatele</button></div>`;
+  if(!a.length){$('mylist').innerHTML=h+'<div class="mut">Niciun bilet salvat încă.</div>';return}
+  h+=`<div class="mut" style="margin:4px 2px 8px">✅ ${st.filter(x=>x=='win').length} câștigate · ❌ ${st.filter(x=>x=='lose').length} pierdute · ⏳ ${st.filter(x=>x=='wait').length} în curs</div>`;
+  a.forEach((t,i)=>{const s=st[i],eff=t.legs.filter(l=>legSt(l)!='void').reduce((x,l)=>x*l.o,1);
+    h+=`<div class="bet"><span class="big">${IC[s]} ${{win:'CÂȘTIGAT',lose:'PIERDUT',wait:'ÎN CURS',void:'ANULAT'}[s]} · cotă ${eff.toFixed(2)} (țintă ${(+t.target).toFixed(2)})</span>
+    <small>Salvat ${new Date(t.at).toLocaleString('ro-RO',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</small>`;
+    t.legs.forEach(l=>{const ls=legSt(l),r=l.res,sc=r&&r.h!=null?` · ${r.h}-${r.a}${ls=='live'?' (live)':''}`:'';
+      h+=`<div style="margin-top:8px">${IC[ls]} ${l.h} – ${l.a}<br><b>${l.n} @ ${l.o.toFixed(2)}</b><small>${new Date(l.d).toLocaleString('ro-RO',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}${sc}</small></div>`});
+    h+=`<button style="margin-top:10px;padding:5px 10px" onclick="delT(${t.id})">🗑️ Șterge</button></div>`});
+  $('mylist').innerHTML=h;
+}
+async function openList(){
+  $('mylist').innerHTML='<div class="mut">Verific rezultatele...</div>';
+  renderT(KEY?await checkT():loadT());
+}
+$('sv').onclick=()=>{KEY=$('key').value.trim();try{localStorage.setItem('bsdkey',KEY)}catch(e){}load()};
+$('dt').onchange=load;$('td').onclick=()=>{$('dt').value=iso(new Date());load()};
+const sh=n=>{const d=new Date($('dt').value);d.setDate(d.getDate()+n);$('dt').value=iso(d);load()};
+$('pv').onclick=()=>sh(-1);$('nx').onclick=()=>sh(1);$('q').oninput=render;$('gt').onclick=genTicket;updCount();
+$('mt').onclick=()=>{const b=$('mylist');if(b.dataset.o){b.dataset.o='';b.innerHTML='';return}b.dataset.o=1;openList()};
+if(KEY)load();
+</script></body></html>
