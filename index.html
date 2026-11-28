@@ -7,7 +7,7 @@
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:15px system-ui,sans-serif;padding:12px;max-width:560px;margin:auto}
 h1{font-size:18px;color:var(--gold);margin:4px 0 10px}
 .bar{display:flex;gap:6px;margin-bottom:8px}
-button,input{background:#1d170c;color:var(--tx);border:1px solid var(--gold2);border-radius:10px;padding:9px 12px;font:inherit}
+button,input,select{background:#1d170c;color:var(--tx);border:1px solid var(--gold2);border-radius:10px;padding:9px 12px;font:inherit}
 button{cursor:pointer}input{flex:1;min-width:0}
 .lg{color:var(--gold);font-weight:700;margin:14px 2px 6px;font-size:13px;text-transform:uppercase}
 .m{background:var(--card);border:1px solid #2a2112;border-radius:14px;margin-bottom:8px;overflow:hidden}
@@ -40,6 +40,8 @@ button{cursor:pointer}input{flex:1;min-width:0}
 <div class="bar"><input id="q" placeholder="Caută echipă / ligă..."></div>
 <div class="bar"><input id="tg" inputmode="decimal" placeholder="Cota țintă bilet (ex. 5.00)"><button id="gt">🎟️ Generează</button></div>
 <div id="tk"></div>
+<div class="bar"><button id="tp" style="flex:1">⭐ Top predicții (alegi tu)</button></div>
+<div id="tpl"></div>
 <div class="bar"><button id="mt" style="flex:1">📂 Biletele mele</button></div>
 <div id="mylist"></div>
 <div id="out" class="mut">Introdu cheia API și alege ziua.</div>
@@ -243,7 +245,7 @@ async function genTicket(){
   h+=`<div class="bet"><span class="big">Total</span><div class="nm">Cotă ${tot.toFixed(2)} · ${r.tk.length} selecții</div><small>Șansă estimată de câștig ~${(pr*100).toFixed(1)}% (selecțiile sunt din meciuri diferite, tratate ca independente). Din ${r.usable} meciuri cu selecții utilizabile, de ${r.analyzed} analizate.</small><button id="svt" onclick="saveTk()" style="margin-top:8px">💾 Salvează biletul</button></div><div class="mut">Un acumulator înmulțește riscul: cu cât cota țintă e mai mare, cu atât șansa reală scade. Probabilitățile sunt estimări, nu garanții.</div>`;
   $('tk').innerHTML=h;
 }
-const LSK='bsd_tickets';let LAST=null;
+const LSK='bsd_tickets';let LAST=null;const OPEN=new Set();
 function loadT(){try{return JSON.parse(localStorage.getItem(LSK)||'[]')}catch(e){return[]}}
 function storeT(a){try{localStorage.setItem(LSK,JSON.stringify(a));return true}catch(e){return false}}
 function updCount(){$('mt').textContent='📂 Biletele mele ('+loadT().length+')'}
@@ -277,21 +279,60 @@ function renderT(a){
   if(!a.length){$('mylist').innerHTML=h+'<div class="mut">Niciun bilet salvat încă.</div>';return}
   h+=`<div class="mut" style="margin:4px 2px 8px">✅ ${st.filter(x=>x=='win').length} câștigate · ❌ ${st.filter(x=>x=='lose').length} pierdute · ⏳ ${st.filter(x=>x=='wait').length} în curs</div>`;
   a.forEach((t,i)=>{const s=st[i],eff=t.legs.filter(l=>legSt(l)!='void').reduce((x,l)=>x*l.o,1);
-    h+=`<div class="bet"><span class="big">${IC[s]} ${{win:'CÂȘTIGAT',lose:'PIERDUT',wait:'ÎN CURS',void:'ANULAT'}[s]} · cotă ${eff.toFixed(2)} (țintă ${(+t.target).toFixed(2)})</span>
-    <small>Salvat ${new Date(t.at).toLocaleString('ro-RO',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</small>`;
+    h+=`<div class="bet"><details ${OPEN.has(t.id)?'open':''} ontoggle="this.open?OPEN.add(${t.id}):OPEN.delete(${t.id})"><summary style="cursor:pointer"><span class="big">${IC[s]} ${{win:'CÂȘTIGAT',lose:'PIERDUT',wait:'ÎN CURS',void:'ANULAT'}[s]} · cotă ${eff.toFixed(2)} (țintă ${(+t.target).toFixed(2)})</span>
+    <small>Salvat ${new Date(t.at).toLocaleString('ro-RO',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})} · ${t.legs.map(l=>IC[legSt(l)]).join('')}</small></summary>`;
     t.legs.forEach(l=>{const ls=legSt(l),r=l.res,sc=r&&r.h!=null?` · ${r.h}-${r.a}${ls=='live'?' (live)':''}`:'';
       h+=`<div style="margin-top:8px">${IC[ls]} ${l.h} – ${l.a}<br><b>${l.n} @ ${l.o.toFixed(2)}</b><small>${new Date(l.d).toLocaleString('ro-RO',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}${sc}</small></div>`});
-    h+=`<button style="margin-top:10px;padding:5px 10px" onclick="delT(${t.id})">🗑️ Șterge</button></div>`});
+    h+=`<button style="margin-top:10px;padding:5px 10px" onclick="delT(${t.id})">🗑️ Șterge</button></details></div>`});
   $('mylist').innerHTML=h;
 }
 async function openList(){
   $('mylist').innerHTML='<div class="mut">Verific rezultatele...</div>';
   renderT(KEY?await checkT():loadT());
 }
+let TPOOL=[],TPTOT=0,SEL={},ROWS=[];
+const PANEL=`<div class="sec">⭐ Top predicții</div>
+<div class="mut">Probabilitate minimă (%) · Cotă minimă</div>
+<div class="bar"><input id="tpp" type="number" inputmode="numeric" value="60" oninput="renderTop()"><input id="tpo" type="number" inputmode="decimal" step="0.05" value="1.2" oninput="renderTop()"></div>
+<div class="bar"><select id="tps" onchange="renderTop()" style="flex:1"><option value="p">Sortare: probabilitate</option><option value="v">Sortare: valoare</option><option value="o">Sortare: cotă</option></select><button onclick="closeTop()">✖ Închide</button></div>
+<div id="tpsum"></div><div id="tprows"></div>`;
+function closeTop(){$('tpl').innerHTML=''}
+async function openTop(){
+  if(!KEY){$('tpl').innerHTML='<div class="err">Introdu cheia API.</div>';return}
+  const q=$('q').value.toLowerCase();
+  const ms=MATCHES.filter(m=>(m.status=='upcoming'||m.status=='notstarted')&&(hn(m)+' '+an(m)+' '+(LEAGUES[m.league_id]?.name||'')).toLowerCase().includes(q));
+  if(!ms.length){$('tpl').innerHTML='<div class="err">Niciun meci neînceput în lista curentă.</div>';return}
+  const day=new Date($('dt').value);day.setDate(day.getDate()-1);const before=iso(day);
+  $('tpl').innerHTML='<div class="mut" id="tpst">Analizez...</div>';
+  const pool=[];let i=0;
+  const w=async()=>{while(i<ms.length){const m=ms[i++];pool.push({m,c:await analyze(m,before)});const e=$('tpst');if(e)e.textContent=`Analizez meciurile ${pool.length}/${ms.length}...`}};
+  await Promise.all([w(),w(),w()]);
+  TPOOL=pool;TPTOT=ms.length;SEL={};
+  $('tpl').innerHTML=PANEL;renderTop();
+}
+function renderTop(){
+  const pm=(+$('tpp').value||0)/100,om=+$('tpo').value||0,so=$('tps').value;
+  ROWS=TPOOL.flatMap(x=>x.c.map(c=>({...c,m:x.m}))).filter(c=>c.p>=pm&&c.o>=om);
+  ROWS.sort(so=='v'?(a,b)=>b.ev-a.ev:so=='o'?(a,b)=>b.o-a.o:(a,b)=>b.p-a.p);
+  const sel=Object.values(SEL),tot=sel.reduce((x,l)=>x*l.o,1),pr=sel.reduce((x,l)=>x*l.p,1);
+  const withSel=TPOOL.filter(x=>x.c.length).length,passM=new Set(ROWS.map(r=>r.m.id)).size;
+  $('tpsum').innerHTML=`<div class="mut">${TPTOT} meciuri neînceput → ${withSel} cu selecții calculate → ${passM} peste filtrele tale (${ROWS.length} selecții)</div>
+  <div class="bet"><span class="big">Biletul tău</span><div class="nm">${sel.length?`Cotă ${tot.toFixed(2)} · ${sel.length} selecții`:'Alege selecții din listă'}</div>${sel.length?`<small>Șansă estimată ~${(pr*100).toFixed(1)}%</small>`:''}
+  <button id="tpsave" onclick="saveSel()" style="margin-top:8px" ${sel.length?'':'disabled'}>💾 Salvează biletul</button></div>`;
+  $('tprows').innerHTML=ROWS.slice(0,150).map((r,i)=>{const on=SEL[r.m.id]&&SEL[r.m.id].n==r.n,
+    t=new Date(r.m.event_date).toLocaleTimeString('ro-RO',{hour:'2-digit',minute:'2-digit'});
+    return`<label class="bet" style="display:block;${on?'border-color:var(--gold)':''}"><input type="checkbox" ${on?'checked':''} onchange="pickTop(${i},this.checked)" style="float:right;width:24px;height:24px;padding:0"><span class="big">${t} · ${LEAGUES[r.m.league_id]?.name||''}</span><div>${hn(r.m)} – ${an(r.m)}</div><div class="nm">${r.n} @ ${r.o.toFixed(2)}</div><small>Probabilitate ${(r.p*100).toFixed(0)}% · valoare ${r.ev.toFixed(2)}</small></label>`}).join('')+(ROWS.length>150?'<div class="mut">Se afișează primele 150; strânge filtrele.</div>':'')||'<div class="mut">Nicio selecție peste filtrele alese.</div>';
+}
+function pickTop(i,chk){const r=ROWS[i];if(chk)SEL[r.m.id]=r;else if(SEL[r.m.id]&&SEL[r.m.id].n==r.n)delete SEL[r.m.id];renderTop()}
+function saveSel(){
+  const a=Object.values(SEL);if(!a.length)return;
+  LAST={target:a.reduce((x,l)=>x*l.o,1),tot:a.reduce((x,l)=>x*l.o,1),pr:a.reduce((x,l)=>x*l.p,1),legs:a.map(l=>({id:l.m.id,d:l.m.event_date,h:hn(l.m),a:an(l.m),n:l.n,o:l.o,p:l.p}))};
+  saveTk();const b=$('tpsave');if(b){b.textContent='Salvat ✓';b.disabled=true}
+}
 $('sv').onclick=()=>{KEY=$('key').value.trim();try{localStorage.setItem('bsdkey',KEY)}catch(e){}load()};
 $('dt').onchange=load;$('td').onclick=()=>{$('dt').value=iso(new Date());load()};
 const sh=n=>{const d=new Date($('dt').value);d.setDate(d.getDate()+n);$('dt').value=iso(d);load()};
-$('pv').onclick=()=>sh(-1);$('nx').onclick=()=>sh(1);$('q').oninput=render;$('gt').onclick=genTicket;updCount();
+$('pv').onclick=()=>sh(-1);$('nx').onclick=()=>sh(1);$('q').oninput=render;$('gt').onclick=genTicket;$('tp').onclick=openTop;updCount();
 $('mt').onclick=()=>{const b=$('mylist');if(b.dataset.o){b.dataset.o='';b.innerHTML='';return}b.dataset.o=1;openList()};
 if(KEY)load();
 </script></body></html>
