@@ -251,8 +251,8 @@ function storeT(a){try{localStorage.setItem(LSK,JSON.stringify(a));return true}c
 function updCount(){$('mt').textContent='📂 Biletele mele ('+loadT().length+')'}
 function saveTk(){
   if(!LAST)return;const a=loadT();a.unshift({id:Date.now(),at:new Date().toISOString(),...LAST});
-  if(!storeT(a)){alert('Nu pot salva: stocarea din browser e blocată.');return}
-  const b=$('svt');if(b){b.textContent='Salvat ✓';b.disabled=true}updCount();
+  if(!storeT(a)){alert('Nu pot salva: stocarea din browser e blocată.');return false}
+  const b=$('svt');if(b){b.textContent='Salvat ✓';b.disabled=true}updCount();return true
 }
 function legWin(n,h,a){const t=h+a;
   if(n.startsWith('Peste 1.5'))return t>1;if(n.startsWith('Peste 2.5'))return t>2;if(n.startsWith('Sub 2.5'))return t<3;
@@ -291,11 +291,16 @@ async function openList(){
   renderT(KEY?await checkT():loadT());
 }
 let TPOOL=[],TPTOT=0,SEL={},ROWS=[];
+const TYPES=new Set();
+const ordT=n=>n.startsWith('Peste 1.5')?0:n.startsWith('Peste 2.5')?1:n.startsWith('Sub')?2:n.startsWith('Ambele')?(n.endsWith('DA')?3:4):n=='Victorie gazde'?5:6;
+const labT=n=>n.startsWith('Ambele')?(n.endsWith('DA')?'GG':'NG'):n.replace(' goluri','');
+function togType(n){if(!n)TYPES.clear();else if(TYPES.has(n))TYPES.delete(n);else TYPES.add(n);renderTop()}
+
 const PANEL=`<div class="sec">⭐ Top predicții</div>
 <div class="mut">Probabilitate minimă (%) · Cotă minimă</div>
 <div class="bar"><input id="tpp" type="number" inputmode="numeric" value="60" oninput="renderTop()"><input id="tpo" type="number" inputmode="decimal" step="0.05" value="1.2" oninput="renderTop()"></div>
-<div class="bar"><select id="tps" onchange="renderTop()" style="flex:1"><option value="p">Sortare: probabilitate</option><option value="v">Sortare: valoare</option><option value="o">Sortare: cotă</option></select><button onclick="closeTop()">✖ Închide</button></div>
-<div id="tpsum"></div><div id="tprows"></div>`;
+<div class="bar"><select id="tps" onchange="renderTop()" style="flex:1"><option value="p">Sortare: probabilitate</option><option value="v">Sortare: valoare</option><option value="o">Sortare: cotă</option><option value="g">Sortare: grupat pe tip</option></select><button onclick="closeTop()">✖ Închide</button></div>
+<div id="tpch" style="display:flex;flex-wrap:wrap;gap:6px;margin:8px 0"></div><div id="tpsum"></div><div id="tprows"></div>`;
 function closeTop(){$('tpl').innerHTML=''}
 async function openTop(){
   if(!KEY){$('tpl').innerHTML='<div class="err">Introdu cheia API.</div>';return}
@@ -307,13 +312,17 @@ async function openTop(){
   const pool=[];let i=0;
   const w=async()=>{while(i<ms.length){const m=ms[i++];pool.push({m,c:await analyze(m,before)});const e=$('tpst');if(e)e.textContent=`Analizez meciurile ${pool.length}/${ms.length}...`}};
   await Promise.all([w(),w(),w()]);
-  TPOOL=pool;TPTOT=ms.length;SEL={};
+  TPOOL=pool;TPTOT=ms.length;SEL={};TYPES.clear();
   $('tpl').innerHTML=PANEL;renderTop();
 }
 function renderTop(){
   const pm=(+$('tpp').value||0)/100,om=+$('tpo').value||0,so=$('tps').value;
-  ROWS=TPOOL.flatMap(x=>x.c.map(c=>({...c,m:x.m}))).filter(c=>c.p>=pm&&c.o>=om);
-  ROWS.sort(so=='v'?(a,b)=>b.ev-a.ev:so=='o'?(a,b)=>b.o-a.o:(a,b)=>b.p-a.p);
+  const all0=TPOOL.flatMap(x=>x.c.map(c=>({...c,m:x.m}))).filter(c=>c.p>=pm&&c.o>=om);
+  const cnt={};all0.forEach(r=>cnt[r.n]=(cnt[r.n]||0)+1);
+  ROWS=TYPES.size?all0.filter(r=>TYPES.has(r.n)):all0;
+  ROWS.sort(so=='g'?(a,b)=>ordT(a.n)-ordT(b.n)||b.p-a.p:so=='v'?(a,b)=>b.ev-a.ev:so=='o'?(a,b)=>b.o-a.o:(a,b)=>b.p-a.p);
+  const chip=(on,fn,t)=>`<button onclick="${fn}" style="padding:6px 12px;border-radius:16px;background:${on?'var(--gold)':'#1d170c'};color:${on?'#000':'var(--tx)'}">${t}</button>`;
+  $('tpch').innerHTML=chip(!TYPES.size,"togType('')",`Toate (${all0.length})`)+Object.keys(cnt).sort((a,b)=>ordT(a)-ordT(b)).map(n=>chip(TYPES.has(n),`togType('${n}')`,`${labT(n)} (${cnt[n]})`)).join('');
   const sel=Object.values(SEL),tot=sel.reduce((x,l)=>x*l.o,1),pr=sel.reduce((x,l)=>x*l.p,1);
   const withSel=TPOOL.filter(x=>x.c.length).length,passM=new Set(ROWS.map(r=>r.m.id)).size;
   $('tpsum').innerHTML=`<div class="mut">${TPTOT} meciuri neînceput → ${withSel} cu selecții calculate → ${passM} peste filtrele tale (${ROWS.length} selecții)</div>
@@ -327,7 +336,7 @@ function pickTop(i,chk){const r=ROWS[i];if(chk)SEL[r.m.id]=r;else if(SEL[r.m.id]
 function saveSel(){
   const a=Object.values(SEL);if(!a.length)return;
   LAST={target:a.reduce((x,l)=>x*l.o,1),tot:a.reduce((x,l)=>x*l.o,1),pr:a.reduce((x,l)=>x*l.p,1),legs:a.map(l=>({id:l.m.id,d:l.m.event_date,h:hn(l.m),a:an(l.m),n:l.n,o:l.o,p:l.p}))};
-  saveTk();const b=$('tpsave');if(b){b.textContent='Salvat ✓';b.disabled=true}
+  if(!saveTk())return;SEL={};renderTop();$('tpsum').insertAdjacentHTML('afterbegin','<div class="mut" style="color:var(--ok)">✅ Bilet salvat. Selecțiile au fost debifate.</div>');
 }
 $('sv').onclick=()=>{KEY=$('key').value.trim();try{localStorage.setItem('bsdkey',KEY)}catch(e){}load()};
 $('dt').onchange=load;$('td').onclick=()=>{$('dt').value=iso(new Date());load()};
